@@ -1,0 +1,15 @@
+[Unit]
+Description=USB control panel daemon
+After=network.target dev-ttyACM0.device
+Wants=dev-ttyACM0.device
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/usb-control/server
+ExecStart=/opt/usb-control/venv/bin/python daemon.py
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
