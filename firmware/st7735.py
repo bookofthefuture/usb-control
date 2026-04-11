@@ -125,12 +125,14 @@ class ST7735:
 
     def set_rotation(self, r):
         configs = [
-            _MADCTL_MX | _MADCTL_BGR,                    # 0 portrait
-            _MADCTL_MV | _MADCTL_BGR,                    # 1 landscape
-            _MADCTL_MY | _MADCTL_BGR,                    # 2 portrait flipped
-            _MADCTL_MX | _MADCTL_MY | _MADCTL_MV | _MADCTL_BGR,  # 3 landscape flipped
+            _MADCTL_MX | _MADCTL_BGR,                           # 0 portrait
+            _MADCTL_MV | _MADCTL_BGR,                           # 1 landscape
+            _MADCTL_MY | _MADCTL_BGR,                           # 2 portrait flipped
+            _MADCTL_MX | _MADCTL_MY | _MADCTL_MV | _MADCTL_BGR, # 3 landscape flipped
+            _MADCTL_MV | _MADCTL_MY | _MADCTL_BGR,              # 4 landscape + h-flip
+            _MADCTL_MV | _MADCTL_MX | _MADCTL_BGR,              # 5 landscape + v-flip
         ]
-        self._cmd_data(_MADCTL, bytes([configs[r % 4]]))
+        self._cmd_data(_MADCTL, bytes([configs[r % len(configs)]]))
 
     # ------------------------------------------------------------------ drawing
 

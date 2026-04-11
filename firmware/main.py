@@ -13,7 +13,16 @@ Pin assignments:
   GP1   Button: reboot
   GP2   Button: spare
 
+  GP3   LED: red   (critical)
+  GP4   LED: amber (warning)
+  GP5   LED: green (healthy)
+
   GP6   Optocoupler output → motherboard power switch header
+
+Traffic light thresholds:
+  Red:   cpu > 90  OR ram > 90  OR disk > 95  OR temp > 80
+  Amber: cpu > 75  OR ram > 75  OR disk > 85  OR temp > 70
+  Green: otherwise
 """
 
 import sys
@@ -36,7 +45,7 @@ tft = ST7735(
     dc  = Pin(13),
     rst = Pin(14),
     bl  = Pin(15),
-    width=128, height=160, rotation=0,
+    width=160, height=128, rotation=4,
 )
 
 screen = StatusDisplay(tft)
@@ -46,6 +55,31 @@ screen.boot_screen('Waiting for host...')
 bl_pwm = PWM(Pin(15))
 bl_pwm.freq(1000)
 bl_pwm.duty_u16(65535)  # full brightness
+
+# Traffic light LEDs
+_led_r = Pin(3, Pin.OUT, value=0)
+_led_a = Pin(4, Pin.OUT, value=0)
+_led_g = Pin(5, Pin.OUT, value=0)
+
+def _set_traffic_light(state):
+    """Light exactly one LED. state: 'red' | 'amber' | 'green' | 'off'"""
+    _led_r(state == 'red')
+    _led_a(state == 'amber')
+    _led_g(state == 'green')
+
+def _evaluate_traffic_light(stats):
+    cpu  = stats.get('cpu',  0)
+    ram  = stats.get('ram',  0)
+    disk = stats.get('disk', 0)
+    temp = stats.get('temp_c', 0)
+    if cpu > 90 or ram > 90 or disk > 95 or temp > 80:
+        return 'red'
+    if cpu > 75 or ram > 75 or disk > 85 or temp > 70:
+        return 'amber'
+    return 'green'
+
+# Amber on boot until we hear from the host
+_set_traffic_light('amber')
 
 # Power control: pulse low to trigger optocoupler
 pwr_pin = Pin(6, Pin.OUT, value=1)
@@ -60,11 +94,9 @@ def pulse_power(ms=200):
 bank = ButtonBank({'power': 0, 'reboot': 1, 'spare': 2})
 
 def on_power_short():
-    # Short press: send sleep command to host, or wake via pulse
     sys.stdout.write('CMD:SLEEP\n')
 
 def on_power_long():
-    # Long press (>800 ms): hard power off pulse (4 s)
     sys.stdout.write('CMD:POWEROFF\n')
     pulse_power(4000)
 
@@ -77,7 +109,7 @@ bank.on('reboot', PRESS_SHORT, on_reboot_short)
 
 # ------------------------------------------------------------------ main loop
 
-_buf    = ''
+_buf     = ''
 _last_rx = time.ticks_ms()
 _TIMEOUT_MS = 10_000  # show 'no data' warning after 10 s
 
@@ -98,6 +130,7 @@ while True:
                         stats = json.loads(line)
                         screen.set_hostname(stats.get('host', 'server'))
                         screen.update(stats)
+                        _set_traffic_light(_evaluate_traffic_light(stats))
                         _last_rx = time.ticks_ms()
                     except Exception:
                         pass  # malformed JSON — ignore
@@ -111,6 +144,7 @@ while True:
     # Stale data warning
     if time.ticks_diff(time.ticks_ms(), _last_rx) > _TIMEOUT_MS:
         screen.boot_screen('No data...')
+        _set_traffic_light('amber')
         _last_rx = time.ticks_ms() + _TIMEOUT_MS  # re-arm after another timeout
 
     time.sleep_ms(10)
