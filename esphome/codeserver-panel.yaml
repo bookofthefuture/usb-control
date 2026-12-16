@@ -64,12 +64,12 @@ output:
     pin: GPIO4
   - platform: gpio
     id: led_red
-    pin: GPIO21
-  - platform: gpio
-    id: led_amber
     pin: GPIO22
   - platform: gpio
-    id: led_green
+    id: led_yellow
+    pin: GPIO21
+  - platform: gpio
+    id: led_blue
     pin: GPIO19
 
 script:
@@ -203,10 +203,10 @@ text_sensor:
     on_value:
       then:
         - lambda: |-
-            // One LED at a time. Not answering: amber, as the Pico did.
+            // One LED at a time: blue healthy, yellow warning or not answering, red critical.
             id(led_red).set_state(x == "critical");
-            id(led_amber).set_state(x == "warning" || x == "not answering");
-            id(led_green).set_state(x == "healthy");
+            id(led_yellow).set_state(x == "warning" || x == "not answering");
+            id(led_blue).set_state(x == "healthy");
 
 # --- screen: 1.8" ST7735S, 160x128 landscape --------------------------------------------------------
 
