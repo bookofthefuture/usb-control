@@ -13,7 +13,7 @@ when the host is hung or off.
 | TFT DC | 17 | ST7735 DC/RS |
 | TFT RST | 16 | ST7735 RES/RST |
 | TFT backlight | 4 | ST7735 BL (PWM: dims from Home Assistant) |
-| LED red (critical) | 22 | through ~220-330 Ω to the LED, LED to GND |
+| LED red (critical) | 22 | to the LED's cathode side (with its resistor); the LEDs' shared anode to 3V3 |
 | LED yellow (warning, not answering) | 21 | as above |
 | LED blue (healthy) | 19 | as above |
 | Relay IN | 26 | relay module input |

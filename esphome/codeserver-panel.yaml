@@ -65,12 +65,15 @@ output:
   - platform: gpio
     id: led_red
     pin: GPIO22
+    inverted: true   # common-anode cluster: shared wire to 3V3, on when the pin is low
   - platform: gpio
     id: led_yellow
     pin: GPIO21
+    inverted: true   # common-anode cluster: shared wire to 3V3, on when the pin is low
   - platform: gpio
     id: led_blue
     pin: GPIO19
+    inverted: true   # common-anode cluster: shared wire to 3V3, on when the pin is low
 
 script:
   # One at a time: a second press while one is running is ignored, not queued.
