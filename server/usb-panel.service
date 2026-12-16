@@ -1,14 +1,16 @@
 [Unit]
-Description=USB control panel daemon
-After=network.target dev-ttyACM0.device
-Wants=dev-ttyACM0.device
+Description=usb-panel: this machine's stats to Home Assistant over MQTT
+Wants=network-online.target
+After=network-online.target
 
 [Service]
 Type=simple
-User=root
+# No root needed any more: it only reads stats and talks to MQTT.
+DynamicUser=yes
+EnvironmentFile=/etc/usb-panel.env
 WorkingDirectory=/opt/usb-control/server
 ExecStart=/opt/usb-control/venv/bin/python daemon.py
-Restart=on-failure
+Restart=always
 RestartSec=10
 
 [Install]
