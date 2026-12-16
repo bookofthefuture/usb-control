@@ -24,6 +24,7 @@ esphome:
     priority: 600
     then:
       - output.turn_off: relay   # never a press while booting or after a flash
+      - output.turn_on: led_anode
 
 esp32:
   board: wemos_d1_mini32
@@ -62,18 +63,22 @@ output:
   - platform: ledc
     id: backlight_pwm
     pin: GPIO4
+  # The LED cluster's shared anode, fed from a pin rather than 3V3: high from boot, always.
+  - platform: gpio
+    id: led_anode
+    pin: GPIO33
   - platform: gpio
     id: led_red
     pin: GPIO22
-    inverted: true   # common-anode cluster: shared wire to 3V3, on when the pin is low
+    inverted: true   # common-anode cluster: on when the pin is low
   - platform: gpio
     id: led_yellow
     pin: GPIO21
-    inverted: true   # common-anode cluster: shared wire to 3V3, on when the pin is low
+    inverted: true   # common-anode cluster: on when the pin is low
   - platform: gpio
     id: led_blue
     pin: GPIO19
-    inverted: true   # common-anode cluster: shared wire to 3V3, on when the pin is low
+    inverted: true   # common-anode cluster: on when the pin is low
 
 script:
   # One at a time: a second press while one is running is ignored, not queued.
