@@ -98,6 +98,29 @@ script:
       - output.turn_on: relay
       - delay: ${press_ms}ms
       - output.turn_off: relay
+  # Shows host health on the LEDs, one at a time: blue healthy, yellow warning or not answering,
+  # red critical. Holds off while the LED test runs.
+  - id: show_health
+    mode: queued
+    then:
+      - if:
+          condition: {script.is_running: led_test}
+          else:
+            - lambda: |-
+                std::string x = id(health).state;
+                id(led_red).set_state(x == "critical");
+                id(led_yellow).set_state(x == "warning" || x == "not answering");
+                id(led_blue).set_state(x == "healthy");
+  # All three on for 10 s, to check the wiring; a second press starts the 10 s again.
+  - id: led_test
+    mode: restart
+    then:
+      - lambda: |-
+          id(led_red).set_state(true);
+          id(led_yellow).set_state(true);
+          id(led_blue).set_state(true);
+      - delay: 10s
+      - script.execute: show_health
 
 button:
   - platform: template
@@ -127,6 +150,11 @@ button:
             not:
               or: [script.is_running: press, script.is_running: force_off]
           then: [script.execute: hard_reset]
+  - platform: template
+    name: LED test
+    icon: mdi:led-on
+    entity_category: diagnostic
+    on_press: [script.execute: led_test]
   - platform: restart
     name: Panel restart
     entity_category: diagnostic
@@ -201,12 +229,7 @@ text_sensor:
       if (c > 75 || r > 75 || d > 85 || t > 70) return {"warning"};
       return {"healthy"};
     on_value:
-      then:
-        - lambda: |-
-            // One LED at a time: blue healthy, yellow warning or not answering, red critical.
-            id(led_red).set_state(x == "critical");
-            id(led_yellow).set_state(x == "warning" || x == "not answering");
-            id(led_blue).set_state(x == "healthy");
+      then: [script.execute: show_health]
 
 # --- screen: 1.8" ST7735S, 160x128 landscape --------------------------------------------------------
 
