@@ -1,0 +1,306 @@
+# codeserver-panel: the status screen and power switch for codeserver, on a Wemos D1 mini ESP32.
+#
+# Its own power (not the host's USB) and Wi-Fi, so the power switch works when the host is hung or
+# off. Stats come from Home Assistant: the host's usb-panel daemon publishes them over MQTT
+# (sensor.<host>_cpu and so on, see ../server/daemon.py). Wiring: ../docs/wiring.md.
+#
+# Copy to Home Assistant's esphome/ folder and add these to its secrets.yaml:
+#   codeserver_panel_api_key: <32 random bytes, base64; ESPHome's dashboard makes one>
+#   codeserver_panel_ota_password: <anything>
+#   codeserver_panel_ap_password: <8+ characters, for the fallback hotspot>
+
+substitutions:
+  name: codeserver-panel
+  host: codeserver               # the daemon's PANEL_HOST: sensor.${host}_cpu ...
+  relay_inverted: "false"        # "true" for a relay module that switches on a LOW input
+  press_ms: "200"                # a tap on the host's power button: on, or a clean shutdown
+  force_off_ms: "4000"           # held: forced off
+  stale_s: "30"                  # no stats for this long: "not answering"
+
+esphome:
+  name: ${name}
+  friendly_name: Codeserver panel
+  on_boot:
+    priority: 600
+    then:
+      - output.turn_off: relay   # never a press while booting or after a flash
+
+esp32:
+  board: wemos_d1_mini32
+  framework:
+    type: esp-idf
+
+logger:
+
+api:
+  encryption:
+    key: !secret codeserver_panel_api_key
+
+ota:
+  - platform: esphome
+    password: !secret codeserver_panel_ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: "Codeserver-Panel Fallback"
+    password: !secret codeserver_panel_ap_password
+
+captive_portal:
+
+# --- power switch ------------------------------------------------------------------------------
+# A relay module (with its own optocoupler) whose NO/COM contacts sit across the host's power
+# switch wires, in parallel with the front panel button. GPIO26 stays quiet while the ESP32 boots.
+
+output:
+  - platform: gpio
+    id: relay
+    pin:
+      number: GPIO26
+      inverted: ${relay_inverted}
+  - platform: ledc
+    id: backlight_pwm
+    pin: GPIO4
+  - platform: gpio
+    id: led_red
+    pin: GPIO21
+  - platform: gpio
+    id: led_amber
+    pin: GPIO22
+  - platform: gpio
+    id: led_green
+    pin: GPIO19
+
+script:
+  # One at a time: a second press while one is running is ignored, not queued.
+  - id: press
+    mode: single
+    then:
+      - output.turn_on: relay
+      - delay: ${press_ms}ms
+      - output.turn_off: relay
+  - id: force_off
+    mode: single
+    then:
+      - output.turn_on: relay
+      - delay: ${force_off_ms}ms
+      - output.turn_off: relay
+  - id: hard_reset
+    mode: single
+    then:
+      - logger.log: "hard reset: forcing off"
+      - output.turn_on: relay
+      - delay: ${force_off_ms}ms
+      - output.turn_off: relay
+      - delay: 10s
+      - logger.log: "hard reset: powering on"
+      - output.turn_on: relay
+      - delay: ${press_ms}ms
+      - output.turn_off: relay
+
+button:
+  - platform: template
+    name: Power press
+    icon: mdi:power
+    on_press:
+      - if:
+          condition:
+            not:
+              or: [script.is_running: force_off, script.is_running: hard_reset]
+          then: [script.execute: press]
+  - platform: template
+    name: Force off
+    icon: mdi:power-off
+    on_press:
+      - if:
+          condition:
+            not:
+              or: [script.is_running: press, script.is_running: hard_reset]
+          then: [script.execute: force_off]
+  - platform: template
+    name: Hard reset
+    icon: mdi:restart-alert
+    on_press:
+      - if:
+          condition:
+            not:
+              or: [script.is_running: press, script.is_running: force_off]
+          then: [script.execute: hard_reset]
+  - platform: restart
+    name: Panel restart
+    entity_category: diagnostic
+
+binary_sensor:
+  - platform: template
+    name: Power switch busy
+    icon: mdi:gesture-tap-button
+    entity_category: diagnostic
+    lambda: |-
+      return id(press).is_running() || id(force_off).is_running() || id(hard_reset).is_running();
+
+light:
+  - platform: monochromatic
+    name: Screen backlight
+    output: backlight_pwm
+    restore_mode: ALWAYS_ON
+    default_transition_length: 0s
+
+# --- stats from Home Assistant -------------------------------------------------------------------
+# Unavailable (NaN) when the host stops: its daemon's last will says offline, and each sensor
+# expires after 30 s without an update.
+
+sensor:
+  - platform: homeassistant
+    id: cpu
+    entity_id: sensor.${host}_cpu
+    internal: true
+    on_value: {then: [lambda: "id(last_rx) = millis();"]}
+  - platform: homeassistant
+    id: ram
+    entity_id: sensor.${host}_ram
+    internal: true
+  - platform: homeassistant
+    id: disk
+    entity_id: sensor.${host}_disk
+    internal: true
+  - platform: homeassistant
+    id: temp
+    entity_id: sensor.${host}_temp_c
+    internal: true
+  - platform: homeassistant
+    id: uptime
+    entity_id: sensor.${host}_uptime_s
+    internal: true
+  - platform: homeassistant
+    id: net_rx
+    entity_id: sensor.${host}_net_rx_kb
+    internal: true
+  - platform: homeassistant
+    id: net_tx
+    entity_id: sensor.${host}_net_tx_kb
+    internal: true
+
+globals:
+  - id: last_rx               # millis() of the last CPU reading; 0 = none yet
+    type: uint32_t
+    restore_value: false
+    initial_value: "0"
+
+text_sensor:
+  - platform: template
+    id: health
+    name: Host health
+    icon: mdi:traffic-light
+    update_interval: 2s
+    lambda: |-
+      bool fresh = id(last_rx) != 0 && millis() - id(last_rx) < ${stale_s} * 1000UL && !isnan(id(cpu).state);
+      if (!fresh) return {"not answering"};
+      float c = id(cpu).state, r = id(ram).state, d = id(disk).state, t = id(temp).state;
+      if (c > 90 || r > 90 || d > 95 || t > 80) return {"critical"};
+      if (c > 75 || r > 75 || d > 85 || t > 70) return {"warning"};
+      return {"healthy"};
+    on_value:
+      then:
+        - lambda: |-
+            // One LED at a time. Not answering: amber, as the Pico did.
+            id(led_red).set_state(x == "critical");
+            id(led_amber).set_state(x == "warning" || x == "not answering");
+            id(led_green).set_state(x == "healthy");
+
+# --- screen: 1.8" ST7735S, 160x128 landscape --------------------------------------------------------
+
+spi:
+  clk_pin: GPIO18
+  mosi_pin: GPIO23
+
+font:
+  - file: "gfonts://Roboto Condensed"
+    id: f_small
+    size: 12
+  - file: "gfonts://Roboto Condensed@700"
+    id: f_title
+    size: 14
+  - file: "gfonts://Roboto Condensed@700"
+    id: f_big
+    size: 20
+
+color:
+  - {id: c_title_bg, red_int: 0, green_int: 0, blue_int: 80}
+  - {id: c_bar_bg, red_int: 40, green_int: 40, blue_int: 40}
+  - {id: c_label, red_int: 150, green_int: 150, blue_int: 150}
+  - {id: c_white, red_int: 255, green_int: 255, blue_int: 255}
+  - {id: c_green, red_int: 0, green_int: 200, blue_int: 0}
+  - {id: c_amber, red_int: 255, green_int: 176, blue_int: 0}
+  - {id: c_red, red_int: 230, green_int: 0, blue_int: 0}
+  - {id: c_cyan, red_int: 0, green_int: 200, blue_int: 220}
+  - {id: c_orange, red_int: 255, green_int: 120, blue_int: 0}
+
+display:
+  - platform: ili9xxx
+    id: tft
+    model: ST7735
+    cs_pin: GPIO27
+    dc_pin: GPIO17
+    reset_pin: GPIO16
+    # Native 128x160 portrait; swap for landscape. If the picture is mirrored or upside down on
+    # the first flash, flip mirror_x / mirror_y; if colours are swapped (blue for red), set
+    # color_order: bgr; if they're inverted, flip invert_colors.
+    dimensions: {width: 128, height: 160}
+    transform: {swap_xy: true, mirror_x: false, mirror_y: true}
+    color_order: rgb
+    invert_colors: false
+    update_interval: 2s
+    lambda: |-
+      const int W = 160;
+      auto bar_colour = [&](float pct) -> Color {
+        return pct < 60 ? id(c_green) : (pct < 85 ? id(c_amber) : id(c_red));
+      };
+      // Title bar: the host's name
+      it.filled_rectangle(0, 0, W, 16, id(c_title_bg));
+      it.print(W / 2, 1, id(f_title), id(c_white), TextAlign::TOP_CENTER, "${host}");
+
+      std::string h = id(health).state;
+      if (h == "not answering" || h.empty()) {
+        it.print(W / 2, 50, id(f_big), id(c_amber), TextAlign::CENTER, "Not answering");
+        it.print(W / 2, 76, id(f_small), id(c_label), TextAlign::CENTER,
+                 id(last_rx) == 0 ? "No stats yet" : "No stats from the host");
+        if (id(press).is_running() || id(force_off).is_running() || id(hard_reset).is_running())
+          it.print(W / 2, 100, id(f_small), id(c_red), TextAlign::CENTER, "Power switch in use");
+        return;
+      }
+
+      // CPU, RAM, disk: label, value, bar
+      auto row = [&](int y, const char *label, float pct) {
+        it.print(2, y, id(f_small), id(c_label), label);
+        it.printf(W - 2, y, id(f_small), id(c_white), TextAlign::TOP_RIGHT, "%.0f%%", pct);
+        it.filled_rectangle(2, y + 14, W - 4, 7, id(c_bar_bg));
+        int filled = (int) ((W - 4) * std::min(std::max(pct, 0.0f), 100.0f) / 100.0f);
+        if (filled > 0) it.filled_rectangle(2, y + 14, filled, 7, bar_colour(pct));
+      };
+      row(19, "CPU", id(cpu).state);
+      row(43, "RAM", id(ram).state);
+      row(67, "Disk", id(disk).state);
+
+      // Temperature and uptime
+      float t = id(temp).state;
+      it.print(2, 92, id(f_small), id(c_label), "Temp");
+      it.printf(36, 92, id(f_small), bar_colour(std::min(t, 100.0f)), "%.0f°C", t);
+      uint32_t up = isnan(id(uptime).state) ? 0 : (uint32_t) id(uptime).state;
+      it.printf(W - 2, 92, id(f_small), id(c_white), TextAlign::TOP_RIGHT, "up %ud %uh", up / 86400,
+                (up % 86400) / 3600);
+
+      // Network
+      auto rate = [](float kb, char *buf, size_t n) {
+        if (isnan(kb)) snprintf(buf, n, "-");
+        else if (kb < 1024) snprintf(buf, n, "%.0fK", kb);
+        else snprintf(buf, n, "%.1fM", kb / 1024);
+      };
+      char rx[12], tx[12];
+      rate(id(net_rx).state, rx, sizeof rx);
+      rate(id(net_tx).state, tx, sizeof tx);
+      it.line(0, 109, W, 109, id(c_bar_bg));
+      it.print(2, 112, id(f_small), id(c_label), "In");
+      it.print(20, 112, id(f_small), id(c_cyan), rx);
+      it.print(84, 112, id(f_small), id(c_label), "Out");
+      it.print(108, 112, id(f_small), id(c_orange), tx);

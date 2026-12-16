@@ -1,64 +1,71 @@
-# Wiring Guide
+# Wiring: Wemos D1 mini ESP32
 
-## Display — ST7735S 1.8" 128×160 TFT
+The panel runs on its **own** 5 V USB supply, not one of the host's ports: it has to keep working
+when the host is hung or off.
 
-| TFT pin | Pico pin | GPIO |
-|---------|----------|------|
-| VCC     | 3V3      | —    |
-| GND     | GND      | —    |
-| SCL/CLK | GP10     | SPI1 SCK  |
-| SDA/MOSI| GP11     | SPI1 TX   |
-| CS      | GP12     | —    |
-| DC/RS   | GP13     | —    |
-| RES/RST | GP14     | —    |
-| BL      | GP15     | PWM  |
+## Pins
 
-> The BL pin should be connected through a 100Ω resistor to GP15,
-> or tied directly to 3V3 if you don't need software dimming.
+| Function | GPIO | Goes to |
+|---|---|---|
+| TFT SCK | 18 | ST7735 SCL/CLK |
+| TFT MOSI | 23 | ST7735 SDA/MOSI |
+| TFT CS | 27 | ST7735 CS |
+| TFT DC | 17 | ST7735 DC/RS |
+| TFT RST | 16 | ST7735 RES/RST |
+| TFT backlight | 4 | ST7735 BL (PWM: dims from Home Assistant) |
+| LED red | 21 | through ~220-330 Ω to the LED, LED to GND |
+| LED amber | 22 | as above |
+| LED green | 19 | as above |
+| Relay IN | 26 | relay module input |
+| spare | 13, 25, 32, 33 | |
 
-## Buttons
+ST7735 VCC to 3V3, GND to GND. Clone boards label pins differently: go by the IO numbers on the
+silkscreen. Pins avoided on purpose: 0, 2, 5, 12, 15 (they set the boot mode), 1 and 3 (USB
+serial), 34-39 (input only, no pull-ups), 6-11 (the flash chip).
 
-Wire each button between the GPIO pin and GND.
-Internal pull-ups are enabled in firmware — no external resistors needed.
+## Power switch: relay module
 
-| Function      | GPIO | Notes                          |
-|---------------|------|--------------------------------|
-| Power / sleep | GP0  | Short = sleep, Long = power off|
-| Reboot        | GP1  | Short press                    |
-| Spare         | GP2  | Unassigned                     |
-
-## Power Switch (optocoupler)
-
-To allow the Pico to trigger the motherboard power button:
+A 1-channel relay module with its own optocoupler (the input side is isolated from the coil).
 
 ```
-GP6 ──[330Ω]── LED+ of PC817 (or similar optocoupler)
-               LED- ── GND
-
-Collector ── Motherboard PWR_SW+ header pin
-Emitter  ── Motherboard PWR_SW- header pin (GND)
+D1 mini 5V  ── module VCC (and JD-VCC, if it has the jumper: coil on 5 V)
+D1 mini GND ── module GND
+GPIO26      ── module IN
+module NO  ─┐
+            ├── the host's two power switch wires (polarity doesn't matter: dry contacts)
+module COM ─┘
 ```
 
-The Pico pulls GP6 low to activate the optocoupler, which shorts
-the two power-switch header pins — identical to pressing the physical
-button. A 200 ms pulse toggles power/wake; a 4 s pulse forces off.
+- **The input has to switch at 3.3 V.** Many "5 V" modules don't, reliably. Check the listing, or
+  use one whose input side can be fed from 3V3.
+- **Active-low modules** (on when IN is pulled low): set `relay_inverted: "true"` at the top of
+  `esphome/codeserver-panel.yaml`. Get this right before connecting the host: wrong, and the relay
+  sits closed, which is the power button held down.
+- GPIO26 is quiet while the ESP32 boots, and the firmware holds the relay off from the first
+  moment, so restarting or flashing the panel never presses the button.
 
-> **Dell XPS 12 note**: The power button connects via a small ribbon
-> cable to the motherboard. You can solder to the two pads on the
-> button PCB (or the ribbon connector) rather than using the header.
-> Measure continuity to identify the correct pads.
+Timing (the substitutions at the top of the config): 200 ms is a tap (on, or a clean shutdown),
+4 s forces it off. A hard reset is 4 s, a 10 s wait, then a tap.
 
-## GPIO summary
+## Front panel button
 
-| GPIO | Function       |
-|------|----------------|
-| 0    | Button: power  |
-| 1    | Button: reboot |
-| 2    | Button: spare  |
-| 6    | Optocoupler out|
-| 10   | SPI1 SCK       |
-| 11   | SPI1 MOSI      |
-| 12   | TFT CS         |
-| 13   | TFT DC         |
-| 14   | TFT RST        |
-| 15   | TFT BL (PWM)   |
+Straight across the host's power switch wires, **in parallel with the relay's NO/COM**, not into
+the ESP32. It then works exactly like the host's own button (a tap, or a 4 s hold), even with the
+panel dead or being flashed.
+
+## Button LED (12 V)
+
+The switch's LED needs 12 V, so a small boost module (HW-668, set to 12 V) feeds it, always on:
+
+```
+D1 mini 5V  ── boost IN+        boost OUT+ ── LED +
+D1 mini GND ── boost IN-        boost OUT- ── LED -
+```
+
+- Before connecting anything, **check with a meter that the LED terminals aren't connected to the
+  switch terminals.** 12 V on the host's power switch wires could damage it.
+- Measure the boost output with the LED connected, and fix the trimpot with a dab of glue or nail
+  varnish once it's right.
+- Insulate the module (heat-shrink or Kapton): it sits in a metal rack tray.
+
+It's lit whenever the panel has power: a "controller alive" light.
