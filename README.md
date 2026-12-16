@@ -33,7 +33,7 @@ codeserver ── server/daemon.py ── MQTT ──▶ Home Assistant ──�
 | Wemos D1 mini ESP32 | ESP32-WROOM-32 |
 | 1.8" ST7735S TFT | 128x160, SPI |
 | 1-channel 3.3 V relay module, with optocoupler | powered from 3V3 |
-| 3 LEDs + resistors | blue, yellow, red |
+| 3 LEDs + resistors | blue, yellow, red; common anode (shared wire to IO33) |
 | Front panel button, 12 V LED | LED fed by a 5 V to 12 V boost module (HW-668) |
 | 5 V USB supply | the panel's own, not the host's |
 

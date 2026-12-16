@@ -13,11 +13,12 @@ when the host is hung or off.
 | TFT DC | 17 | ST7735 DC/RS |
 | TFT RST | 16 | ST7735 RES/RST |
 | TFT backlight | 4 | ST7735 BL (PWM: dims from Home Assistant) |
-| LED red (critical) | 22 | through ~220-330 Ω to the LED, LED to GND |
+| LED red (critical) | 22 | to the LED's cathode side (with its resistor); the LEDs' shared anode to IO33 |
 | LED yellow (warning, not answering) | 21 | as above |
 | LED blue (healthy) | 19 | as above |
 | Relay IN | 26 | relay module input |
-| spare | 13, 25, 32, 33 | |
+| LED shared anode | 33 | high from boot; supplies all three LEDs (about 10 mA) |
+| spare | 13, 25, 32 | |
 
 ST7735 VCC to 3V3, GND to GND. Clone boards label pins differently: go by the IO numbers on the
 silkscreen. Pins avoided on purpose: 0, 2, 5, 12, 15 (they set the boot mode), 1 and 3 (USB
