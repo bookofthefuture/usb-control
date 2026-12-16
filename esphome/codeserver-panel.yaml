@@ -12,7 +12,7 @@
 substitutions:
   name: codeserver-panel
   host: codeserver               # the daemon's PANEL_HOST: sensor.${host}_cpu ...
-  relay_inverted: "false"        # "true" for a relay module that switches on a LOW input
+  relay_inverted: "true"         # this relay module switches on a LOW input; "false" for one that switches on HIGH
   press_ms: "200"                # a tap on the host's power button: on, or a clean shutdown
   force_off_ms: "4000"           # held: forced off
   stale_s: "30"                  # no stats for this long: "not answering"
