@@ -64,12 +64,12 @@ output:
     pin: GPIO4
   - platform: gpio
     id: led_red
-    pin: GPIO21
-  - platform: gpio
-    id: led_amber
     pin: GPIO22
   - platform: gpio
-    id: led_green
+    id: led_yellow
+    pin: GPIO21
+  - platform: gpio
+    id: led_blue
     pin: GPIO19
 
 script:
@@ -203,10 +203,10 @@ text_sensor:
     on_value:
       then:
         - lambda: |-
-            // One LED at a time. Not answering: amber, as the Pico did.
+            // One LED at a time: blue healthy, yellow warning or not answering, red critical.
             id(led_red).set_state(x == "critical");
-            id(led_amber).set_state(x == "warning" || x == "not answering");
-            id(led_green).set_state(x == "healthy");
+            id(led_yellow).set_state(x == "warning" || x == "not answering");
+            id(led_blue).set_state(x == "healthy");
 
 # --- screen: 1.8" ST7735S, 160x128 landscape --------------------------------------------------------
 
@@ -243,10 +243,11 @@ display:
     cs_pin: GPIO27
     dc_pin: GPIO17
     reset_pin: GPIO16
-    # Native 128x160 portrait; swap for landscape. If the picture is mirrored or upside down on
-    # the first flash, flip mirror_x / mirror_y; if colours are swapped (blue for red), set
-    # color_order: bgr; if they're inverted, flip invert_colors.
-    dimensions: {width: 128, height: 160}
+    # A 128x160 panel shown landscape: dimensions are given after swap_xy, so 160x128 (with
+    # 128x160 the right-hand 32 columns are never drawn and show static). If the picture is
+    # mirrored or upside down, flip mirror_x / mirror_y; if colours are swapped (blue for red),
+    # set color_order: bgr; if they're inverted, flip invert_colors.
+    dimensions: {width: 160, height: 128}
     transform: {swap_xy: true, mirror_x: false, mirror_y: true}
     color_order: rgb
     invert_colors: false
