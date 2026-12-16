@@ -28,7 +28,7 @@ serial), 34-39 (input only, no pull-ups), 6-11 (the flash chip).
 A 1-channel relay module with its own optocoupler (the input side is isolated from the coil).
 
 ```
-D1 mini 5V  ── module VCC (and JD-VCC, if it has the jumper: coil on 5 V)
+D1 mini 3V3 ── module VCC (and JD-VCC, if it has the jumper): a 3.3 V relay module
 D1 mini GND ── module GND
 GPIO26      ── module IN
 module NO  ─┐
@@ -36,8 +36,9 @@ module NO  ─┐
 module COM ─┘
 ```
 
-- **The input has to switch at 3.3 V.** Many "5 V" modules don't, reliably. Check the listing, or
-  use one whose input side can be fed from 3V3.
+- **A 3.3 V relay module**, powered from 3V3: its input switches from the ESP32's pins with no
+  doubt. (A 5 V module on 5V would need an input that switches at 3.3 V, which many don't.) The
+  board's 3.3 V regulator has room for the coil, the screen and the ESP32 together.
 - **Active-low modules** (on when IN is pulled low): set `relay_inverted: "true"` at the top of
   `esphome/codeserver-panel.yaml`. Get this right before connecting the host: wrong, and the relay
   sits closed, which is the power button held down.
